@@ -1,0 +1,591 @@
+package com.buildguard;
+
+import com.google.inject.Provides;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import javax.inject.Inject;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.Quest;
+import net.runelite.api.QuestState;
+import net.runelite.api.Skill;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.StatChanged;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.chat.ChatMessageBuilder;
+import net.runelite.client.chat.ChatMessageManager;
+import net.runelite.client.chat.QueuedMessage;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.Text;
+
+@PluginDescriptor(
+	name = "Build Guard",
+	description = "Set level limits for a pure or other capped account: warns about quest XP and blocks some XP actions",
+	tags = {"pure", "xp", "defence", "zerker", "prayer", "quest", "lamp", "guard"}
+)
+public class BuildGuardPlugin extends Plugin
+{
+	/** Ticks to wait after login before stats and quest states can be trusted. */
+	private static final int SETTLE_TICKS = 3;
+	private static final int QUEST_CHECK_TICKS = 10;
+	private static final int PASSIVE_WARNING_XP = 1000;
+	private static final int PANEL_REFRESH_TICKS = 100;
+
+	@Inject
+	Client client;
+	@Inject
+	BuildGuardConfig config;
+	@Inject
+	ChatMessageManager chatMessageManager;
+	@Inject
+	ClientToolbar clientToolbar;
+	@Inject
+	OverlayManager overlayManager;
+	@Inject
+	BuildGuardOverlay overlay;
+
+	List<QuestXp> quests;
+	BuildGuardPanel panel;
+	private NavigationButton button;
+
+	private final Set<Quest> warnedStarted = EnumSet.noneOf(Quest.class);
+	private final Set<Skill> warnedNear = EnumSet.noneOf(Skill.class);
+	private final Set<Skill> warnedOver = EnumSet.noneOf(Skill.class);
+	private final Map<Skill, Integer> lastXp = new EnumMap<>(Skill.class);
+	private String openJournal = "";
+	private int ticks;
+	private boolean greet = true;
+	private boolean panelStale = true;
+	private boolean warnedPassive;
+
+	@Provides
+	BuildGuardConfig provideConfig(ConfigManager configManager)
+	{
+		return configManager.getConfig(BuildGuardConfig.class);
+	}
+
+	@Override
+	protected void startUp()
+	{
+		quests = QuestXp.load();
+		resetSession();
+		panel = new BuildGuardPanel();
+		button = NavigationButton.builder()
+			.tooltip("Build Guard")
+			.icon(icon())
+			.priority(7)
+			.panel(panel)
+			.build();
+		clientToolbar.addNavigation(button);
+		overlayManager.add(overlay);
+	}
+
+	@Override
+	protected void shutDown()
+	{
+		clientToolbar.removeNavigation(button);
+		overlay.clear();
+		overlayManager.remove(overlay);
+	}
+
+	private void resetSession()
+	{
+		warnedStarted.clear();
+		warnedNear.clear();
+		warnedOver.clear();
+		lastXp.clear();
+		openJournal = "";
+		ticks = 0;
+		greet = true;
+		panelStale = true;
+		warnedPassive = false;
+	}
+
+	Limits limits()
+	{
+		Map<Skill, Integer> caps = new EnumMap<>(Skill.class);
+		caps.put(Skill.ATTACK, config.attack());
+		caps.put(Skill.STRENGTH, config.strength());
+		caps.put(Skill.DEFENCE, config.defence());
+		caps.put(Skill.HITPOINTS, config.hitpoints());
+		caps.put(Skill.RANGED, config.ranged());
+		caps.put(Skill.MAGIC, config.magic());
+		caps.put(Skill.PRAYER, config.prayer());
+		return new Limits(caps);
+	}
+
+	@Subscribe
+	public void onMenuOptionClicked(MenuOptionClicked event)
+	{
+		if (event.isConsumed())
+		{
+			return;
+		}
+		ActionGuard.Switches on = new ActionGuard.Switches();
+		on.bones = config.blockBones();
+		on.offerings = config.blockOfferings();
+		on.lamps = config.blockLamps();
+		on.cannon = config.blockCannon();
+		on.dummy = config.blockDummy();
+		on.biggestLampXp = config.biggestLamp();
+
+		ActionGuard.Block block = ActionGuard.check(describe(event), limits(), client::getSkillExperience, on);
+		if (block != null)
+		{
+			event.consume();
+			warn(block.reason);
+		}
+	}
+
+	private ActionGuard.Click describe(MenuOptionClicked event)
+	{
+		ActionGuard.Click click = new ActionGuard.Click();
+		click.action = event.getMenuAction();
+		click.option = event.getMenuOption() == null ? "" : Text.removeTags(event.getMenuOption());
+		click.target = event.getMenuTarget() == null ? "" : Text.removeTags(event.getMenuTarget());
+		click.itemOp = event.isItemOp();
+		if (click.itemOp)
+		{
+			click.itemName = client.getItemDefinition(event.getItemId()).getName();
+		}
+		click.lampSkill = lampSkill(event, click.option);
+		click.wilderness = client.getVarbitValue(VarbitID.INSIDE_WILDERNESS) == 1;
+
+		ItemContainer inventory = client.getItemContainer(InventoryID.INV);
+		if (click.action == MenuAction.WIDGET_TARGET_ON_GAME_OBJECT)
+		{
+			Widget used = client.getSelectedWidget();
+			if (used != null && used.getItemId() > 0)
+			{
+				click.usedItemName = client.getItemDefinition(used.getItemId()).getName();
+				click.usedItemCount = inventory == null ? 1 : inventory.count(used.getItemId());
+			}
+		}
+		if (inventory != null && click.action != null && click.action.name().startsWith("GAME_OBJECT_"))
+		{
+			click.carriedPrayerXp = carriedPrayerXp(inventory);
+		}
+		return click;
+	}
+
+	private double carriedPrayerXp(ItemContainer inventory)
+	{
+		double total = 0;
+		for (Item item : inventory.getItems())
+		{
+			if (item.getId() > 0)
+			{
+				String name = client.getItemDefinition(item.getId()).getName();
+				if (PrayerItems.isOfferable(name))
+				{
+					total += PrayerItems.xp(name) * item.getQuantity();
+				}
+			}
+		}
+		return total;
+	}
+
+	/** The skill being picked, if this click is in the XP lamp window. */
+	private Skill lampSkill(MenuOptionClicked event, String option)
+	{
+		Widget window = client.getWidget(InterfaceID.Xpreward.UNIVERSE);
+		if (window == null || window.isHidden())
+		{
+			return null;
+		}
+		MenuEntry entry = event.getMenuEntry();
+		Widget clicked = entry == null ? null : entry.getWidget();
+		for (Skill skill : Limits.GUARDED)
+		{
+			if (skill.getName().equalsIgnoreCase(option)
+				|| (clicked != null && clicked.getId() == lampComponent(skill)))
+			{
+				return skill;
+			}
+		}
+		return null;
+	}
+
+	private static int lampComponent(Skill skill)
+	{
+		switch (skill)
+		{
+			case ATTACK:
+				return InterfaceID.Xpreward.ATTACK;
+			case STRENGTH:
+				return InterfaceID.Xpreward.STRENGTH;
+			case DEFENCE:
+				return InterfaceID.Xpreward.DEFENCE;
+			case HITPOINTS:
+				return InterfaceID.Xpreward.HITPOINTS;
+			case RANGED:
+				return InterfaceID.Xpreward.RANGED;
+			case MAGIC:
+				return InterfaceID.Xpreward.MAGIC;
+			case PRAYER:
+				return InterfaceID.Xpreward.PRAYER;
+			default:
+				return -1;
+		}
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged event)
+	{
+		if (event.getGameState() == GameState.LOGIN_SCREEN)
+		{
+			resetSession();
+			panel.show("Log in to see your quests.");
+		}
+	}
+
+	@Subscribe
+	public void onConfigChanged(ConfigChanged event)
+	{
+		if (BuildGuardConfig.GROUP.equals(event.getGroup()))
+		{
+			warnedStarted.clear();
+			warnedNear.clear();
+			warnedOver.clear();
+			openJournal = "";
+			warnedPassive = false;
+			panelStale = true;
+		}
+	}
+
+	@Subscribe
+	public void onStatChanged(StatChanged event)
+	{
+		Skill skill = event.getSkill();
+		int xp = event.getXp();
+		Integer before = lastXp.put(skill, xp);
+		if (before == null || xp == before)
+		{
+			return;
+		}
+		Limits limits = limits();
+		if (!limits.isLimited(skill))
+		{
+			return;
+		}
+		panelStale = true;
+		double left = limits.headroom(skill, xp);
+		if (left < 0 && warnedOver.add(skill))
+		{
+			warn(skill.getName() + " is now past your limit of " + limits.cap(skill) + ".");
+		}
+		else if (left >= 0 && left < config.nearLimitXp() && warnedNear.add(skill))
+		{
+			warn((int) left + " " + skill.getName() + " XP left before you pass " + limits.cap(skill) + ".");
+		}
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		if (++ticks < SETTLE_TICKS)
+		{
+			return;
+		}
+		if (ticks % PANEL_REFRESH_TICKS == 0)
+		{
+			panelStale = true;
+		}
+		Limits limits = limits();
+		if (greet)
+		{
+			greet = false;
+			for (Skill skill : Limits.GUARDED)
+			{
+				lastXp.putIfAbsent(skill, client.getSkillExperience(skill));
+			}
+			String set = limits.describe();
+			chat(set.isEmpty()
+				? "Build Guard: no limits set, so nothing is being guarded."
+				: "Build Guard is watching: " + set + ".");
+		}
+		if (config.questWarnings())
+		{
+			checkJournal(limits);
+			if (ticks % QUEST_CHECK_TICKS == 0)
+			{
+				checkStartedQuests(limits);
+			}
+		}
+		if (ticks % QUEST_CHECK_TICKS == 0)
+		{
+			checkPassivePrayer(limits);
+		}
+		if (panelStale && (ticks == SETTLE_TICKS || ticks % QUEST_CHECK_TICKS == 0))
+		{
+			panelStale = false;
+			panel.show(panelText(limits));
+		}
+	}
+
+	/** A bonecrusher or ash sanctifier gives Prayer XP with no click to cancel, so it can only be warned about. */
+	private void checkPassivePrayer(Limits limits)
+	{
+		if (warnedPassive || !limits.isLimited(Skill.PRAYER)
+			|| limits.headroom(Skill.PRAYER, client.getSkillExperience(Skill.PRAYER))
+				>= Math.max(PASSIVE_WARNING_XP, config.nearLimitXp()))
+		{
+			return;
+		}
+		for (int container : new int[]{InventoryID.INV, InventoryID.WORN})
+		{
+			ItemContainer items = client.getItemContainer(container);
+			if (items == null)
+			{
+				continue;
+			}
+			for (Item item : items.getItems())
+			{
+				if (item.getId() > 0)
+				{
+					String name = client.getItemDefinition(item.getId()).getName();
+					String lower = name.toLowerCase(Locale.ROOT);
+					if (lower.contains("bonecrusher") || lower.contains("ash sanctifier"))
+					{
+						warnedPassive = true;
+						warn(name + " gives Prayer XP by itself and you are close to your limit. It can't be blocked.");
+						return;
+					}
+				}
+			}
+		}
+	}
+
+	private void checkJournal(Limits limits)
+	{
+		String title = journalTitle();
+		if (title.equals(openJournal))
+		{
+			return;
+		}
+		openJournal = title;
+		if (title.isEmpty())
+		{
+			return;
+		}
+		for (Quest quest : questsListed())
+		{
+			if (QuestXp.normalise(quest.getName()).equals(title))
+			{
+				String warning = questWarning(quest, limits);
+				if (warning != null && quest.getState(client) != QuestState.FINISHED)
+				{
+					warn(warning);
+				}
+				return;
+			}
+		}
+	}
+
+	private String journalTitle()
+	{
+		for (int component : new int[]{InterfaceID.Questjournal.TITLE,
+			InterfaceID.QuestjournalOverview.TITLE, InterfaceID.Questdisplay.TITLE})
+		{
+			Widget widget = client.getWidget(component);
+			if (widget != null && !widget.isHidden() && widget.getText() != null)
+			{
+				String title = QuestXp.normalise(Text.removeTags(widget.getText()));
+				if (!title.isEmpty())
+				{
+					return title;
+				}
+			}
+		}
+		return "";
+	}
+
+	private Set<Quest> questsListed()
+	{
+		Set<Quest> listed = EnumSet.noneOf(Quest.class);
+		for (QuestXp row : quests)
+		{
+			listed.add(row.quest);
+		}
+		return listed;
+	}
+
+	/** The most serious warning for this quest, or null if it is safe under these limits. */
+	private String questWarning(Quest quest, Limits limits)
+	{
+		QuestXp worst = null;
+		QuestXp.Verdict level = QuestXp.Verdict.CHOICE;
+		for (QuestXp row : quests)
+		{
+			if (row.quest == quest)
+			{
+				QuestXp.Verdict verdict = row.verdict(limits, client::getSkillExperience);
+				if (verdict.compareTo(level) > 0)
+				{
+					level = verdict;
+					worst = row;
+				}
+			}
+		}
+		if (worst == null)
+		{
+			return null;
+		}
+		String skills = names(worst.affected(limits, client::getSkillExperience));
+		switch (level)
+		{
+			case BREAKS:
+				return "Don't finish " + quest.getName() + ": its " + skills + " XP would pass your limit.";
+			case DONT_CLAIM:
+				return quest.getName() + ": don't claim the " + skills + " XP afterwards.";
+			default:
+				return quest.getName() + ": check first. " + worst.note;
+		}
+	}
+
+	private void checkStartedQuests(Limits limits)
+	{
+		for (QuestXp row : quests)
+		{
+			if (warnedStarted.contains(row.quest)
+				|| row.verdict(limits, client::getSkillExperience) != QuestXp.Verdict.BREAKS
+				|| row.quest.getState(client) != QuestState.IN_PROGRESS)
+			{
+				continue;
+			}
+			warnedStarted.add(row.quest);
+			warn(questWarning(row.quest, limits));
+		}
+	}
+
+	String panelText(Limits limits)
+	{
+		if (limits.describe().isEmpty())
+		{
+			return "Set your level limits in the plugin's settings.";
+		}
+		Map<Quest, QuestXp> worst = new EnumMap<>(Quest.class);
+		for (QuestXp row : quests)
+		{
+			QuestXp.Verdict verdict = row.verdict(limits, client::getSkillExperience);
+			// XP claimed afterwards can still be waiting on a finished quest
+			if (row.quest.getState(client) == QuestState.FINISHED
+				&& !(row.type == QuestXp.Type.AFTER && verdict != QuestXp.Verdict.SAFE))
+			{
+				continue;
+			}
+			QuestXp other = worst.get(row.quest);
+			if (other == null || verdict.compareTo(other.verdict(limits, client::getSkillExperience)) > 0)
+			{
+				worst.put(row.quest, row);
+			}
+		}
+
+		List<String> breaks = new ArrayList<>();
+		List<String> claim = new ArrayList<>();
+		List<String> check = new ArrayList<>();
+		List<String> choice = new ArrayList<>();
+		List<String> safe = new ArrayList<>();
+		worst.forEach((quest, row) ->
+		{
+			String name = quest.getName();
+			switch (row.verdict(limits, client::getSkillExperience))
+			{
+				case BREAKS:
+					breaks.add(name + " (" + names(row.affected(limits, client::getSkillExperience)) + ")");
+					break;
+				case DONT_CLAIM:
+					claim.add(name + ": " + row.note);
+					break;
+				case CHECK:
+					check.add(name + ": " + row.note);
+					break;
+				case CHOICE:
+					choice.add(name);
+					break;
+				default:
+					safe.add(name);
+			}
+		});
+		StringBuilder text = new StringBuilder("Your limits: ").append(limits.describe()).append('\n');
+		section(text, "Don't finish these", breaks);
+		section(text, "Don't claim this XP", claim);
+		section(text, "Check first", check);
+		section(text, "You choose the skill (lamps)", choice);
+		section(text, "Safe under your limits", safe);
+		text.append("\nOnly unfinished quests with combat or Prayer rewards are listed. "
+			+ "The list may be incomplete, so check the wiki before anything you can't undo.");
+		return text.toString();
+	}
+
+	private static void section(StringBuilder text, String heading, List<String> lines)
+	{
+		if (!lines.isEmpty())
+		{
+			lines.sort(String::compareTo);
+			text.append('\n').append(heading.toUpperCase()).append('\n');
+			lines.forEach(line -> text.append("- ").append(line).append('\n'));
+		}
+	}
+
+	private static String names(List<Skill> skills)
+	{
+		StringBuilder text = new StringBuilder();
+		for (Skill skill : skills)
+		{
+			text.append(text.length() == 0 ? "" : ", ").append(skill.getName());
+		}
+		return text.toString();
+	}
+
+	private void warn(String message)
+	{
+		overlay.show(message);
+		chat(message);
+	}
+
+	private void chat(String message)
+	{
+		chatMessageManager.queue(QueuedMessage.builder()
+			.type(ChatMessageType.CONSOLE)
+			.runeLiteFormattedMessage(new ChatMessageBuilder().append(Color.RED, message).build())
+			.build());
+	}
+
+	private static BufferedImage icon()
+	{
+		BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		g.setColor(new Color(200, 60, 60));
+		g.fillPolygon(new int[]{2, 14, 14, 8, 2}, new int[]{1, 1, 9, 15, 9}, 5);
+		g.setColor(Color.WHITE);
+		g.fillRect(5, 6, 6, 2);
+		g.dispose();
+		return image;
+	}
+}
