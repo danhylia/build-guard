@@ -4,8 +4,8 @@ A RuneLite plugin for pures, zerkers, skillers and other capped accounts. You se
 level you want in Attack, Strength, Defence, Hitpoints, Ranged, Magic and Prayer. The plugin
 warns you before quests would take you past it, and cancels some clicks that would.
 
-**Status: it has never been run in game.** It compiles against RuneLite's source and its unit
-tests pass. Work through the checklist below before you trust it or submit it.
+**Status:** tested in game on a normal account using the checklist below, by setting limits
+below current levels.
 
 **It cannot fully protect an account.** Treat it as a second pair of eyes, not a lock.
 
