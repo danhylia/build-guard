@@ -2,7 +2,6 @@ package com.buildguard;
 
 import com.google.inject.Provides;
 import java.awt.Color;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -40,6 +39,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.util.ImageUtil;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Text;
 
@@ -579,13 +579,6 @@ public class BuildGuardPlugin extends Plugin
 
 	private static BufferedImage icon()
 	{
-		BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-		Graphics2D g = image.createGraphics();
-		g.setColor(new Color(200, 60, 60));
-		g.fillPolygon(new int[]{2, 14, 14, 8, 2}, new int[]{1, 1, 9, 15, 9}, 5);
-		g.setColor(Color.WHITE);
-		g.fillRect(5, 6, 6, 2);
-		g.dispose();
-		return image;
+		return ImageUtil.loadImageResource(BuildGuardPlugin.class, "panel_icon.png");
 	}
 }
