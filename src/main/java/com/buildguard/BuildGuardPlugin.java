@@ -27,8 +27,10 @@ import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
+import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.chat.ChatMessageBuilder;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -78,6 +80,7 @@ public class BuildGuardPlugin extends Plugin
 	private final Set<Skill> warnedOver = EnumSet.noneOf(Skill.class);
 	private final Map<Skill, Integer> lastXp = new EnumMap<>(Skill.class);
 	private String openJournal = "";
+	private Skill recentSkill;
 	private int ticks;
 	private boolean greet = true;
 	private boolean panelStale = true;
@@ -120,6 +123,7 @@ public class BuildGuardPlugin extends Plugin
 		warnedOver.clear();
 		lastXp.clear();
 		openJournal = "";
+		recentSkill = null;
 		ticks = 0;
 		greet = true;
 		panelStale = true;
@@ -218,13 +222,22 @@ public class BuildGuardPlugin extends Plugin
 		on.cannon = config.blockCannon();
 		on.dummy = config.blockDummy();
 		on.skilling = config.blockSkilling();
+		on.combat = config.blockCombat();
 		on.biggestLampXp = config.biggestLamp();
 
-		ActionGuard.Block block = ActionGuard.check(describe(event), limits(), client::getSkillExperience, on);
+		ActionGuard.Click click = describe(event);
+		ActionGuard.Block block = ActionGuard.check(click, limits(), client::getSkillExperience, on);
 		if (block != null)
 		{
 			event.consume();
 			warn(block.reason);
+			return;
+		}
+		SkillActions.Training training = SkillActions.find(click.action, click.option.toLowerCase(Locale.ROOT),
+			click.target.toLowerCase(Locale.ROOT), click.itemOp, click.objectId);
+		if (training != null)
+		{
+			recentSkill = training.skill;
 		}
 	}
 
@@ -241,6 +254,13 @@ public class BuildGuardPlugin extends Plugin
 		}
 		click.lampSkill = lampSkill(event, click.option);
 		click.wilderness = client.getVarbitValue(VarbitID.INSIDE_WILDERNESS) == 1;
+		if (click.action != null && click.action.name().startsWith("GAME_OBJECT_"))
+		{
+			click.objectId = event.getId();
+		}
+		click.combatSkills = CombatStyle.skills(client);
+		click.slayerTask = client.getVarpValue(VarPlayerID.SLAYER_COUNT) > 0;
+		describeMakeWindow(event, click);
 
 		ItemContainer inventory = client.getItemContainer(InventoryID.INV);
 		if (click.action == MenuAction.WIDGET_TARGET_ON_GAME_OBJECT)
@@ -257,6 +277,23 @@ public class BuildGuardPlugin extends Plugin
 			click.carriedPrayerXp = carriedPrayerXp(inventory);
 		}
 		return click;
+	}
+
+	/** Fills in the product and title if this click is on a product in a "how many?" window. */
+	private void describeMakeWindow(MenuOptionClicked event, ActionGuard.Click click)
+	{
+		MenuEntry entry = event.getMenuEntry();
+		Widget clicked = entry == null ? null : entry.getWidget();
+		if (clicked == null || WidgetUtil.componentToInterface(clicked.getId()) != InterfaceID.SKILLMULTI
+			|| clicked.getId() < InterfaceID.Skillmulti.A || clicked.getId() > InterfaceID.Skillmulti.R)
+		{
+			return;
+		}
+		click.makeProduct = click.target.toLowerCase(Locale.ROOT);
+		Widget title = client.getWidget(InterfaceID.Skillmulti.TITLE);
+		click.makeTitle = title == null || title.getText() == null ? ""
+			: Text.removeTags(title.getText()).toLowerCase(Locale.ROOT);
+		click.recentSkill = recentSkill;
 	}
 
 	private double carriedPrayerXp(ItemContainer inventory)

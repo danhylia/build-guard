@@ -10,8 +10,8 @@ import net.runelite.api.Skill;
  * Recognises clicks that start training a skill, from the menu option and target text alone.
  *
  * <p>The rules lean towards catching too much: a click that might train a blocked skill is
- * treated as if it does. Fighting is not covered here, because the attack style rather than the
- * click decides which combat skill gets the XP.
+ * treated as if it does. Fighting is handled in {@link ActionGuard}, because the attack style
+ * rather than the click decides which combat skill gets the XP.
  */
 final class SkillActions
 {
@@ -23,11 +23,8 @@ final class SkillActions
 	private static final Set<String> THIEVING_OPTIONS = set(
 		"pickpocket", "steal-from", "steal from", "pick-lock", "picklock", "crack", "search for traps");
 
-	private static final Set<String> AGILITY_OPTIONS = set(
-		"walk-across", "walk-on", "walk-along", "balance", "balance-across", "balance-on", "cross",
-		"jump", "jump-on", "jump-over", "jump-up", "jump-across", "jump-to", "leap", "vault",
-		"swing-on", "swing-across", "squeeze-through", "squeeze-past", "climb-over", "climb-across",
-		"climb-on", "hurdle", "grab", "teeth-grip", "tightrope", "run-across", "hop", "slide", "shimmy");
+	private static final Set<String> SAILING_OPTIONS = set(
+		"trim", "trim-sail", "trim-sails", "deploy", "navigate", "set-sail", "set-sails");
 
 	private static final Set<String> FARMING_OPTIONS = set(
 		"rake", "harvest", "check-health", "cure", "prune");
@@ -51,7 +48,7 @@ final class SkillActions
 	}
 
 	/** The skill this click would train, or null. Option and target must already be lower case. */
-	static Training find(MenuAction action, String option, String target, boolean itemOp)
+	static Training find(MenuAction action, String option, String target, boolean itemOp, int objectId)
 	{
 		if (action == null)
 		{
@@ -70,6 +67,14 @@ final class SkillActions
 		if (THIEVING_OPTIONS.contains(option))
 		{
 			return train(Skill.THIEVING, "stealing");
+		}
+		if (npc && option.equals("assignment"))
+		{
+			return train(Skill.SLAYER, "getting a Slayer task");
+		}
+		if (SAILING_OPTIONS.contains(option) || (object && option.startsWith("board") && target.contains("gangplank")))
+		{
+			return train(Skill.SAILING, "that sailing action");
 		}
 		if (object && option.startsWith("chop"))
 		{
@@ -139,7 +144,7 @@ final class SkillActions
 		{
 			return train(Skill.FARMING, "farming that");
 		}
-		if (object && agility(option, target))
+		if (object && AgilityObstacles.isCourse(objectId))
 		{
 			return train(Skill.AGILITY, "that agility obstacle");
 		}
@@ -190,15 +195,71 @@ final class SkillActions
 			|| target.contains("deadfall") || target.contains("pitfall");
 	}
 
-	private static boolean agility(String option, String target)
+	/**
+	 * The skill a product in a "how many?" window trains, from the window's title and the product's
+	 * name, or null if neither says. Both must be lower case.
+	 */
+	static Skill product(String title, String name)
 	{
-		if (AGILITY_OPTIONS.contains(option))
+		if (title.contains("cook") || title.contains("bake"))
 		{
-			return true;
+			return Skill.COOKING;
 		}
-		// rooftop walls, nets and branches, but not ladders, stairs or ropes in and out of dungeons
-		return option.startsWith("climb") && !target.contains("ladder") && !target.contains("stair")
-			&& !target.contains("rope") && !target.contains("trapdoor") && !target.contains("manhole");
+		if (title.contains("smelt"))
+		{
+			return Skill.SMITHING;
+		}
+		if (title.contains("fletch") || title.contains("string"))
+		{
+			return Skill.FLETCHING;
+		}
+		if (title.contains("spin") || title.contains("weave") || title.contains("blow") || title.contains("cut"))
+		{
+			return Skill.CRAFTING;
+		}
+		if (containsAny(name, "ring", "necklace", "amulet", "bracelet", "vial", "orb", "glass", "lantern",
+			"bowl", "pie dish", "pot", "pots", "unfired", "vambraces", "chaps", "body", "coif", "cowl", "boots", "gloves",
+			"battlestaff", "bow string", "ball of wool", "cloth", "sapphire", "emerald", "ruby",
+			"diamond", "dragonstone", "onyx", "zenyte", "opal", "jade", "topaz"))
+		{
+			return Skill.CRAFTING;
+		}
+		if (name.contains("potion") || name.startsWith("anti") || containsAny(name, "(unf)", "(1)", "(2)",
+			"(3)", "(4)", "brew", "mix", "tar", "serum", "restore"))
+		{
+			return Skill.HERBLORE;
+		}
+		if (containsAny(name, "(u)", "shortbow", "longbow", "crossbow", "arrow", "arrows", "arrowtips", "bolt",
+			"bolts", "dart", "darts", "javelin", "javelins", "shaft", "shafts", "stock", "limbs"))
+		{
+			return Skill.FLETCHING;
+		}
+		if (name.endsWith(" bar") || name.contains("cannonball"))
+		{
+			return Skill.SMITHING;
+		}
+		if (containsAny(name, "wine", "pie", "pizza", "cake", "stew", "bread", "curry", "cooked", "roast",
+			"baked", "shrimps", "anchovies", "sardine", "herring", "trout", "pike", "salmon", "tuna",
+			"lobster", "bass", "swordfish", "monkfish", "shark", "karambwan", "manta ray", "anglerfish",
+			"dark crab", "sea turtle", "chicken", "meat", "beef", "pies", "pizzas", "cakes"))
+		{
+			return Skill.COOKING;
+		}
+		return null;
+	}
+
+	/** True if the text has any of these as whole words, or contains any that start with a bracket. */
+	private static boolean containsAny(String text, String... parts)
+	{
+		String padded = " " + text.replaceAll("[^a-z0-9()' ]", " ") + " ";
+		for (String part : parts)
+		{
+			if (part.startsWith("(") ? text.contains(part) : padded.contains(" " + part + " "))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static Training train(Skill skill, String what)

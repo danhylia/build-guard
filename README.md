@@ -35,14 +35,18 @@ nothing you do to another player is touched.
 | Cannon: fire, load or use cannonballs | Within 4,000 Ranged XP |
 | Combat dummy | Within 50 Attack XP |
 | Casting a spell | Within 500 Magic XP, or Magic set to no XP |
+| Attacking or casting on a monster | Your attack style trains a skill set to no XP, or one within 2,000 XP of its limit (Hitpoints counts for every style) |
+| Attacking during a Slayer task | Slayer is set to no XP |
 | Skilling clicks (see below) | That skill is set to no XP |
+| A product in a "how many?" window | The product, the window title or the click that opened it points to a skill set to no XP |
 
 Skilling clicks that are recognised: chopping, mining, fishing spots, pickpocketing and stalls,
 lighting logs and Wintertodt braziers, cooking on a fire or range, smelting and smithing, jewellery
 and glass at a furnace, chisel, needle, glassblowing and spinning, fletching with a knife, bow
 string or feathers, cleaning herbs and making potions, crafting runes, laying traps and catching
-creatures, building, raking, planting and harvesting patches, and agility obstacles. The agility
-rule also catches shortcuts and some "Climb" options that give no XP.
+creatures, building, raking, planting and harvesting patches, Agility course and Hallowed Sepulchre
+obstacles (shortcuts are left alone), getting a Slayer task, and boarding a boat from a gangplank,
+trimming sails and deploying hooks or nets for Sailing.
 
 Estimates lean towards cancelling too much. Each group can be switched off.
 
@@ -57,10 +61,13 @@ Estimates lean towards cancelling too much. Each group can be switched off.
 
 ## Not covered
 
-- Combat XP from fighting, and Slayer XP. Turn on RuneLite's built-in **Attack Styles** plugin for
-  combat styles.
-- Sailing clicks, and steps taken inside a "how many?" window rather than on the object or item.
-  If a skill set to no XP gains XP anyway, a red message says so once.
+- Keyboard shortcuts (space bar or number keys) in a "how many?" window. The game sends these
+  without a click, so they can't be cancelled. Click the product instead.
+- XP from damage you didn't start with a click: retaliation, thralls, recoil, and spells or
+  weapons whose XP doesn't follow the selected style (some powered staves and special attacks).
+- Sailing XP once you are already on your boat, apart from trimming and deploying.
+- Agility shortcuts that do give a little XP.
+- If a skill set to no XP gains XP anyway, a red message says so once.
 - Minigame reward shops (Pest Control, Soul Wars), Tears of Guthix after the quest, Barbarian
   Fishing, shade pyres.
 - Rewards where you pick the skill in a chat dialogue rather than the lamp window.
@@ -95,4 +102,8 @@ You do not need a pure. Set a limit **below** your current level and that skill 
    appears. (A quest you have already finished will not warn.)
 7. Tick Woodcutting under "Block all XP" and try to chop a tree. Cancelled with a message. Do the
    same for one or two other skills you train often.
-8. Set all limits to 99 and untick every skill. Nothing is cancelled and nothing warns.
+8. Tick Defence and attack a monster on a defensive or longrange style. Cancelled. Switch to
+   aggressive: allowed.
+9. Tick Herblore and open a "how many?" window for unfinished potions. Clicking the product is
+   cancelled.
+10. Set all limits to 99 and untick every skill. Nothing is cancelled and nothing warns.

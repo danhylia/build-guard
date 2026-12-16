@@ -252,8 +252,14 @@ public interface BuildGuardConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "blockSkilling", name = "Skilling actions", description = "Chopping, mining, fishing, casting and other clicks that train a skill set to no XP, or Magic near its limit", section = BLOCKING, position = 6)
+	@ConfigItem(keyName = "blockSkilling", name = "Skilling actions", description = "Chopping, mining, fishing, casting, \"how many?\" windows and other clicks that train a skill set to no XP, or Magic near its limit", section = BLOCKING, position = 6)
 	default boolean blockSkilling()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "blockCombat", name = "Attacking", description = "Attacking or casting on monsters when your attack style trains a skill set to no XP or within 2,000 XP of its limit, and during a Slayer task if Slayer is set to no XP", section = BLOCKING, position = 7)
+	default boolean blockCombat()
 	{
 		return true;
 	}

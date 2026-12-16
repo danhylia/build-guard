@@ -23,6 +23,8 @@ final class ActionGuard
 	static final double ALTAR_MULTIPLIER = 4;
 	/** The Wilderness altar gives 3.5 times XP and saves half the bones; 10 leaves room for luck. */
 	static final double CHAOS_MULTIPLIER = 10;
+	/** Room left in a combat skill's limit before attacks are cancelled; one big kill can give this much. */
+	static final double COMBAT_XP = 2000;
 
 	static final class Click
 	{
@@ -41,6 +43,17 @@ final class ActionGuard
 		boolean wilderness;
 		/** Set when the click picks a skill in the XP lamp window. */
 		Skill lampSkill;
+		/** Id of the object clicked, or -1. */
+		int objectId = -1;
+		/** Skills the current attack style trains, Hitpoints included. Null if not known. */
+		Skill[] combatSkills;
+		/** True while the player has an unfinished Slayer task. */
+		boolean slayerTask;
+		/** Product clicked in a "how many?" window, and that window's title, both lower case. */
+		String makeProduct;
+		String makeTitle = "";
+		/** The skill of the last recognised skilling click, which may have opened that window. */
+		Skill recentSkill;
 	}
 
 	static final class Switches
@@ -51,6 +64,7 @@ final class ActionGuard
 		boolean cannon = true;
 		boolean dummy = true;
 		boolean skilling = true;
+		boolean combat = true;
 		int biggestLampXp = 100_000;
 	}
 
@@ -101,6 +115,20 @@ final class ActionGuard
 		{
 			return block(Skill.ATTACK, DUMMY_XP, limits, xp, "hitting the dummy");
 		}
+		if (on.combat && c.action.name().startsWith("NPC_") && option.equals("attack"))
+		{
+			return checkCombat(c, c.combatSkills, limits, xp, "attacking that");
+		}
+		if (on.combat && c.action == MenuAction.WIDGET_TARGET_ON_NPC && option.equals("cast"))
+		{
+			return checkCombat(c, new Skill[]{Skill.MAGIC, Skill.HITPOINTS}, limits, xp, "casting on that");
+		}
+		if (on.skilling && c.makeProduct != null)
+		{
+			Skill skill = SkillActions.product(c.makeTitle, c.makeProduct);
+			skill = skill == null ? c.recentSkill : skill;
+			return skill == null ? null : block(skill, SkillActions.ANY_XP, limits, xp, "making that");
+		}
 		if (on.offerings)
 		{
 			Block offering = checkOffering(c, option, target, limits, xp);
@@ -111,11 +139,32 @@ final class ActionGuard
 		}
 		if (on.skilling)
 		{
-			SkillActions.Training training = SkillActions.find(c.action, option, target, c.itemOp);
+			SkillActions.Training training = SkillActions.find(c.action, option, target, c.itemOp, c.objectId);
 			if (training != null)
 			{
 				return block(training.skill, training.xp, limits, xp, training.what);
 			}
+		}
+		return null;
+	}
+
+	private static Block checkCombat(Click c, Skill[] skills, Limits limits, ToIntFunction<Skill> xp, String what)
+	{
+		// an unknown style could train any of them
+		Skill[] trained = skills != null ? skills : new Skill[]{
+			Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED, Skill.MAGIC, Skill.HITPOINTS};
+		for (Skill skill : trained)
+		{
+			Block found = block(skill, COMBAT_XP, limits, xp, what);
+			if (found != null)
+			{
+				return found;
+			}
+		}
+		if (c.slayerTask && limits.isBlocked(Skill.SLAYER))
+		{
+			return new Block(Skill.SLAYER, "Blocked " + what + ": you have a Slayer task and Slayer XP is set to"
+				+ " block. Cancel the task with a Slayer master first.");
 		}
 		return null;
 	}

@@ -6,6 +6,7 @@ import java.util.Locale;
 import net.runelite.api.Experience;
 import net.runelite.api.MenuAction;
 import net.runelite.api.Skill;
+import net.runelite.api.gameval.ObjectID;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -22,7 +23,7 @@ public class SkillActionsTest
 	private static Skill skill(MenuAction action, String option, String target, boolean itemOp)
 	{
 		SkillActions.Training training = SkillActions.find(action,
-			option.toLowerCase(Locale.ROOT), target.toLowerCase(Locale.ROOT), itemOp);
+			option.toLowerCase(Locale.ROOT), target.toLowerCase(Locale.ROOT), itemOp, -1);
 		return training == null ? null : training.skill;
 	}
 
@@ -61,6 +62,8 @@ public class SkillActionsTest
 	public void leavesEverydayClicksAlone()
 	{
 		assertNull(skill(MenuAction.GAME_OBJECT_FIRST_OPTION, "Climb-up", "Ladder"));
+		assertNull(skill(MenuAction.GAME_OBJECT_FIRST_OPTION, "Squeeze-through", "Crevice"));
+		assertNull(skill(MenuAction.GAME_OBJECT_FIRST_OPTION, "Climb", "Rocks"));
 		assertNull(skill(MenuAction.GAME_OBJECT_FIRST_OPTION, "Open", "Door"));
 		assertNull(skill(MenuAction.GAME_OBJECT_SECOND_OPTION, "Pick", "Flax"));
 		assertNull(skill(MenuAction.NPC_FIRST_OPTION, "Talk-to", "Banker"));
@@ -112,5 +115,87 @@ public class SkillActionsTest
 		lamp.lampSkill = Skill.MINING;
 		Limits noMining = new Limits(Collections.emptyMap(), EnumSet.of(Skill.MINING));
 		assertNotNull(ActionGuard.check(lamp, noMining, s -> 0, new ActionGuard.Switches()));
+	}
+
+	@Test
+	public void agilityOnlyCountsCourseObstacles()
+	{
+		SkillActions.Training wall = SkillActions.find(MenuAction.GAME_OBJECT_FIRST_OPTION, "climb", "rough wall",
+			false, ObjectID.ROOFTOPS_DRAYNOR_WALLCLIMB);
+		assertEquals(Skill.AGILITY, wall.skill);
+	}
+
+	@Test
+	public void recognisesSlayerAndSailing()
+	{
+		assertEquals(Skill.SLAYER, skill(MenuAction.NPC_THIRD_OPTION, "Assignment", "Turael"));
+		assertEquals(Skill.SAILING, skill(MenuAction.GAME_OBJECT_FIRST_OPTION, "Board", "Gangplank"));
+		assertEquals(Skill.SAILING, skill(MenuAction.GAME_OBJECT_FIRST_OPTION, "Trim", "Sails"));
+	}
+
+	@Test
+	public void recognisesProductsInHowManyWindows()
+	{
+		assertEquals(Skill.HERBLORE, SkillActions.product("what would you like to make?", "guam potion (unf)"));
+		assertEquals(Skill.HERBLORE, SkillActions.product("what would you like to make?", "prayer potion(3)"));
+		assertEquals(Skill.FLETCHING, SkillActions.product("what would you like to make?", "maple longbow (u)"));
+		assertEquals(Skill.FLETCHING, SkillActions.product("what would you like to make?", "arrow shaft"));
+		assertEquals(Skill.CRAFTING, SkillActions.product("what would you like to make?", "gold ring"));
+		assertEquals(Skill.COOKING, SkillActions.product("what would you like to make?", "herring"));
+		assertEquals(Skill.SMITHING, SkillActions.product("what would you like to make?", "iron bar"));
+		assertEquals(Skill.COOKING, SkillActions.product("how many would you like to cook?", "shark"));
+		assertNull(SkillActions.product("what would you like to make?", "something new"));
+	}
+
+	@Test
+	public void howManyWindowFallsBackToTheClickThatOpenedIt()
+	{
+		ActionGuard.Click make = new ActionGuard.Click();
+		make.action = MenuAction.CC_OP;
+		make.option = "Make";
+		make.target = "Something new";
+		make.makeProduct = "something new";
+		make.recentSkill = Skill.COOKING;
+		Limits noCooking = new Limits(Collections.emptyMap(), EnumSet.of(Skill.COOKING));
+		assertNotNull(ActionGuard.check(make, noCooking, s -> 0, new ActionGuard.Switches()));
+		make.recentSkill = Skill.MINING;
+		assertNull(ActionGuard.check(make, noCooking, s -> 0, new ActionGuard.Switches()));
+	}
+
+	private static ActionGuard.Click attack(Skill... style)
+	{
+		ActionGuard.Click c = new ActionGuard.Click();
+		c.action = MenuAction.NPC_SECOND_OPTION;
+		c.option = "Attack";
+		c.target = "Goblin  (level-2)";
+		c.combatSkills = style;
+		return c;
+	}
+
+	@Test
+	public void attacksFollowTheAttackStyle()
+	{
+		Limits noDefence = new Limits(Collections.emptyMap(), EnumSet.of(Skill.DEFENCE));
+		ActionGuard.Switches on = new ActionGuard.Switches();
+		assertNull(ActionGuard.check(attack(CombatStyle.forStyle("Aggressive", 1)), noDefence, s -> 0, on));
+		assertNotNull(ActionGuard.check(attack(CombatStyle.forStyle("Longrange", 2)), noDefence, s -> 0, on));
+		assertNotNull(ActionGuard.check(attack(CombatStyle.forStyle("Defensive", 5)), noDefence, s -> 0, on));
+		// a style that can't be told is assumed to train anything
+		assertNotNull(ActionGuard.check(attack((Skill[]) null), noDefence, s -> 0, on));
+
+		Limits attack60 = TestLimits.of(Skill.ATTACK, 60);
+		int top = Experience.getXpForLevel(61) - 1;
+		assertNull(ActionGuard.check(attack(CombatStyle.forStyle("Accurate", 0)), attack60, s -> top - 5000, on));
+		assertNotNull(ActionGuard.check(attack(CombatStyle.forStyle("Accurate", 0)), attack60, s -> top - 500, on));
+	}
+
+	@Test
+	public void attacksAreBlockedDuringASlayerTaskWhenSlayerIsBlocked()
+	{
+		Limits noSlayer = new Limits(Collections.emptyMap(), EnumSet.of(Skill.SLAYER));
+		ActionGuard.Click hit = attack(CombatStyle.forStyle("Aggressive", 1));
+		assertNull(ActionGuard.check(hit, noSlayer, s -> 0, new ActionGuard.Switches()));
+		hit.slayerTask = true;
+		assertNotNull(ActionGuard.check(hit, noSlayer, s -> 0, new ActionGuard.Switches()));
 	}
 }
