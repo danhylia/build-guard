@@ -45,8 +45,8 @@ import net.runelite.client.util.Text;
 
 @PluginDescriptor(
 	name = "Build Guard",
-	description = "Set level limits for a pure or other capped account: warns about quest XP and blocks some XP actions",
-	tags = {"pure", "xp", "defence", "zerker", "prayer", "quest", "lamp", "guard"}
+	description = "Set level limits or block all XP per skill: warns about quest XP and cancels clicks that would pass a limit",
+	tags = {"pure", "xp", "defence", "zerker", "prayer", "quest", "lamp", "guard", "skiller", "block"}
 )
 public class BuildGuardPlugin extends Plugin
 {
@@ -136,7 +136,72 @@ public class BuildGuardPlugin extends Plugin
 		caps.put(Skill.RANGED, config.ranged());
 		caps.put(Skill.MAGIC, config.magic());
 		caps.put(Skill.PRAYER, config.prayer());
-		return new Limits(caps);
+		Set<Skill> blocked = EnumSet.noneOf(Skill.class);
+		for (Skill skill : Skill.values())
+		{
+			if (noXp(skill))
+			{
+				blocked.add(skill);
+			}
+		}
+		return new Limits(caps, blocked);
+	}
+
+	private boolean noXp(Skill skill)
+	{
+		switch (skill)
+		{
+			case ATTACK:
+				return config.noXpAttack();
+			case STRENGTH:
+				return config.noXpStrength();
+			case DEFENCE:
+				return config.noXpDefence();
+			case RANGED:
+				return config.noXpRanged();
+			case PRAYER:
+				return config.noXpPrayer();
+			case MAGIC:
+				return config.noXpMagic();
+			case RUNECRAFT:
+				return config.noXpRunecraft();
+			case CONSTRUCTION:
+				return config.noXpConstruction();
+			case HITPOINTS:
+				return config.noXpHitpoints();
+			case AGILITY:
+				return config.noXpAgility();
+			case HERBLORE:
+				return config.noXpHerblore();
+			case THIEVING:
+				return config.noXpThieving();
+			case CRAFTING:
+				return config.noXpCrafting();
+			case FLETCHING:
+				return config.noXpFletching();
+			case SLAYER:
+				return config.noXpSlayer();
+			case HUNTER:
+				return config.noXpHunter();
+			case MINING:
+				return config.noXpMining();
+			case SMITHING:
+				return config.noXpSmithing();
+			case FISHING:
+				return config.noXpFishing();
+			case COOKING:
+				return config.noXpCooking();
+			case FIREMAKING:
+				return config.noXpFiremaking();
+			case WOODCUTTING:
+				return config.noXpWoodcutting();
+			case FARMING:
+				return config.noXpFarming();
+			case SAILING:
+				return config.noXpSailing();
+			default:
+				return false;
+		}
 	}
 
 	@Subscribe
@@ -152,6 +217,7 @@ public class BuildGuardPlugin extends Plugin
 		on.lamps = config.blockLamps();
 		on.cannon = config.blockCannon();
 		on.dummy = config.blockDummy();
+		on.skilling = config.blockSkilling();
 		on.biggestLampXp = config.biggestLamp();
 
 		ActionGuard.Block block = ActionGuard.check(describe(event), limits(), client::getSkillExperience, on);
@@ -220,7 +286,7 @@ public class BuildGuardPlugin extends Plugin
 		}
 		MenuEntry entry = event.getMenuEntry();
 		Widget clicked = entry == null ? null : entry.getWidget();
-		for (Skill skill : Limits.GUARDED)
+		for (Skill skill : Skill.values())
 		{
 			if (skill.getName().equalsIgnoreCase(option)
 				|| (clicked != null && clicked.getId() == lampComponent(skill)))
@@ -249,6 +315,40 @@ public class BuildGuardPlugin extends Plugin
 				return InterfaceID.Xpreward.MAGIC;
 			case PRAYER:
 				return InterfaceID.Xpreward.PRAYER;
+			case RUNECRAFT:
+				return InterfaceID.Xpreward.RUNECRAFT;
+			case CONSTRUCTION:
+				return InterfaceID.Xpreward.CONSTRUCTION;
+			case AGILITY:
+				return InterfaceID.Xpreward.AGILITY;
+			case HERBLORE:
+				return InterfaceID.Xpreward.HERBLORE;
+			case THIEVING:
+				return InterfaceID.Xpreward.THIEVING;
+			case CRAFTING:
+				return InterfaceID.Xpreward.CRAFTING;
+			case FLETCHING:
+				return InterfaceID.Xpreward.FLETCHING;
+			case SLAYER:
+				return InterfaceID.Xpreward.SLAYER;
+			case HUNTER:
+				return InterfaceID.Xpreward.HUNTER;
+			case MINING:
+				return InterfaceID.Xpreward.MINING;
+			case SMITHING:
+				return InterfaceID.Xpreward.SMITHING;
+			case FISHING:
+				return InterfaceID.Xpreward.FISHING;
+			case COOKING:
+				return InterfaceID.Xpreward.COOKING;
+			case FIREMAKING:
+				return InterfaceID.Xpreward.FIREMAKING;
+			case WOODCUTTING:
+				return InterfaceID.Xpreward.WOODCUTTING;
+			case FARMING:
+				return InterfaceID.Xpreward.FARMING;
+			case SAILING:
+				return InterfaceID.Xpreward.SAILING;
 			default:
 				return -1;
 		}
@@ -294,6 +394,15 @@ public class BuildGuardPlugin extends Plugin
 			return;
 		}
 		panelStale = true;
+		if (limits.isBlocked(skill))
+		{
+			if (xp > before && warnedOver.add(skill))
+			{
+				warn("You gained " + skill.getName() + " XP, which you set to block. Build Guard can't cancel"
+					+ " whatever gave it, so stop doing that.");
+			}
+			return;
+		}
 		double left = limits.headroom(skill, xp);
 		if (left < 0 && warnedOver.add(skill))
 		{
@@ -320,7 +429,7 @@ public class BuildGuardPlugin extends Plugin
 		if (greet)
 		{
 			greet = false;
-			for (Skill skill : Limits.GUARDED)
+			for (Skill skill : Skill.values())
 			{
 				lastXp.putIfAbsent(skill, client.getSkillExperience(skill));
 			}

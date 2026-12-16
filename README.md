@@ -1,8 +1,9 @@
 # Build Guard
 
 A RuneLite plugin for pures, zerkers, skillers and other capped accounts. You set the highest
-level you want in Attack, Strength, Defence, Hitpoints, Ranged, Magic and Prayer. The plugin
-warns you before quests would take you past it, and cancels some clicks that would.
+level you want in Attack, Strength, Defence, Hitpoints, Ranged, Magic and Prayer, and you can
+block all XP in any skill. The plugin warns you before quests would take you past a limit, and
+cancels clicks that would.
 
 **Status:** tested in game on a normal account using the checklist below, by setting limits
 below current levels.
@@ -11,7 +12,12 @@ below current levels.
 
 ## Settings
 
-99 means no limit, which is the default, so nothing happens until you set one. Settings belong to
+99 means no limit, which is the default, so nothing happens until you set one.
+
+**Block all XP** has a tick box for every skill. A ticked skill is treated as if it can gain no XP
+at all: the clicks below that would train it are cancelled, and so are lamps for it.
+
+Settings belong to
 your RuneLite profile, not to one account: use a separate profile for your main.
 
 ## Cancels the click
@@ -28,6 +34,15 @@ nothing you do to another player is touched.
 | XP lamp or tome skill choice | A lamp of your "biggest lamp" size (default 100,000) would pass the limit |
 | Cannon: fire, load or use cannonballs | Within 4,000 Ranged XP |
 | Combat dummy | Within 50 Attack XP |
+| Casting a spell | Within 500 Magic XP, or Magic set to no XP |
+| Skilling clicks (see below) | That skill is set to no XP |
+
+Skilling clicks that are recognised: chopping, mining, fishing spots, pickpocketing and stalls,
+lighting logs and Wintertodt braziers, cooking on a fire or range, smelting and smithing, jewellery
+and glass at a furnace, chisel, needle, glassblowing and spinning, fletching with a knife, bow
+string or feathers, cleaning herbs and making potions, crafting runes, laying traps and catching
+creatures, building, raking, planting and harvesting patches, and agility obstacles. The agility
+rule also catches shortcuts and some "Climb" options that give no XP.
 
 Estimates lean towards cancelling too much. Each group can be switched off.
 
@@ -42,7 +57,10 @@ Estimates lean towards cancelling too much. Each group can be switched off.
 
 ## Not covered
 
-- Combat XP from fighting. Turn on RuneLite's built-in **Attack Styles** plugin for this.
+- Combat XP from fighting, and Slayer XP. Turn on RuneLite's built-in **Attack Styles** plugin for
+  combat styles.
+- Sailing clicks, and steps taken inside a "how many?" window rather than on the object or item.
+  If a skill set to no XP gains XP anyway, a red message says so once.
 - Minigame reward shops (Pest Control, Soul Wars), Tears of Guthix after the quest, Barbarian
   Fishing, shade pyres.
 - Rewards where you pick the skill in a chat dialogue rather than the lamp window.
@@ -75,4 +93,6 @@ You do not need a pure. Set a limit **below** your current level and that skill 
 5. Ranged limit 1: try to fire a cannon. Attack limit 1: hit a dummy.
 6. Open the journal of an unfinished quest from the side panel's "Don't finish" list. A banner
    appears. (A quest you have already finished will not warn.)
-7. Set all limits to 99. Nothing is cancelled and nothing warns.
+7. Tick Woodcutting under "Block all XP" and try to chop a tree. Cancelled with a message. Do the
+   same for one or two other skills you train often.
+8. Set all limits to 99 and untick every skill. Nothing is cancelled and nothing warns.

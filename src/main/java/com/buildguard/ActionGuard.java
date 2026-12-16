@@ -50,6 +50,7 @@ final class ActionGuard
 		boolean lamps = true;
 		boolean cannon = true;
 		boolean dummy = true;
+		boolean skilling = true;
 		int biggestLampXp = 100_000;
 	}
 
@@ -102,7 +103,19 @@ final class ActionGuard
 		}
 		if (on.offerings)
 		{
-			return checkOffering(c, option, target, limits, xp);
+			Block offering = checkOffering(c, option, target, limits, xp);
+			if (offering != null)
+			{
+				return offering;
+			}
+		}
+		if (on.skilling)
+		{
+			SkillActions.Training training = SkillActions.find(c.action, option, target, c.itemOp);
+			if (training != null)
+			{
+				return block(training.skill, training.xp, limits, xp, training.what);
+			}
 		}
 		return null;
 	}
@@ -151,6 +164,11 @@ final class ActionGuard
 		if (!limits.wouldBreak(skill, xp.applyAsInt(skill), gain))
 		{
 			return null;
+		}
+		if (limits.isBlocked(skill))
+		{
+			return new Block(skill, "Blocked " + what + ": it gives " + skill.getName()
+				+ " XP, which you have set to block.");
 		}
 		return new Block(skill, "Blocked " + what + ": it could take " + skill.getName()
 			+ " past your limit of " + limits.cap(skill) + ".");
