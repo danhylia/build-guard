@@ -20,8 +20,17 @@ public interface BuildGuardConfig extends Config
 	@ConfigSection(name = "Blocking", description = "Clicks to cancel when they could pass a limit.", position = 2)
 	String BLOCKING = "blocking";
 
-	@ConfigSection(name = "Warnings", description = "Messages that do not cancel anything.", position = 3)
+	@ConfigSection(name = "Alarm", description = "Flashes the screen red with what is wrong when fighting could train a skill that is full.", position = 3)
+	String ALARM = "alarm";
+
+	@ConfigSection(name = "Warnings", description = "Messages that do not cancel anything.", position = 4)
 	String WARNINGS = "warnings";
+
+	@ConfigItem(keyName = "perAccount", name = "Separate limits per account", description = "Keep separate limits and blocked skills for each game account. Log in to change an account's limits.", position = -1)
+	default boolean perAccount()
+	{
+		return true;
+	}
 
 	@Range(min = 1, max = 99)
 	@ConfigItem(keyName = "attack", name = "Attack", description = "99 means no limit", section = LIMITS, position = 0)
@@ -262,6 +271,37 @@ public interface BuildGuardConfig extends Config
 	default boolean blockCombat()
 	{
 		return true;
+	}
+
+	@ConfigItem(keyName = "retaliateAlarm", name = "Auto-retaliate", description = "Alarm when auto-retaliate is on and fighting back would train a skill that is full, Hitpoints included", section = ALARM, position = 0)
+	default boolean retaliateAlarm()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "styleAlarm", name = "Attack style", description = "Alarm when a style, weapon or autocast change leaves you on a style that trains a skill that is full", section = ALARM, position = 1)
+	default boolean styleAlarm()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "alarmMarginXp", name = "Full when this close (XP)", description = "A skill set to block all XP, or this close to its limit, counts as full", section = ALARM, position = 2)
+	default int alarmMarginXp()
+	{
+		return 2000;
+	}
+
+	@ConfigItem(keyName = "flashScreen", name = "Flash the screen", description = "Pulse the red. Off keeps it steady.", section = ALARM, position = 3)
+	default boolean flashScreen()
+	{
+		return true;
+	}
+
+	@Range(min = 1, max = 60)
+	@ConfigItem(keyName = "alarmSeconds", name = "Show for (seconds)", description = "How long the alarm stays on screen. It goes away sooner once the problem is fixed.", section = ALARM, position = 4)
+	default int alarmSeconds()
+	{
+		return 8;
 	}
 
 	@ConfigItem(keyName = "questWarnings", name = "Quest warnings", description = "Warn when a quest reward would pass a limit", section = WARNINGS, position = 0)

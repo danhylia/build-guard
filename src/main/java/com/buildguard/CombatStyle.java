@@ -26,15 +26,44 @@ final class CombatStyle
 	/** Skills the current style gives XP in, Hitpoints included, or null if it can't be told. */
 	static Skill[] skills(Client client)
 	{
-		int weaponType = client.getVarbitValue(VarbitID.COMBAT_WEAPON_CATEGORY);
+		int index = index(client);
+		String name = styleName(client, client.getVarbitValue(VarbitID.COMBAT_WEAPON_CATEGORY), index);
+		return name == null ? null : forStyle(name, index);
+	}
+
+	/** Skills the style in this slot of the combat tab (0 to 3) would train with the current weapon. */
+	static Skill[] skillsAt(Client client, int index)
+	{
+		String name = styleName(client, client.getVarbitValue(VarbitID.COMBAT_WEAPON_CATEGORY), index);
+		return name == null ? null : forStyle(name, index);
+	}
+
+	/** The selected style's name as the combat tab shows it, such as "Longrange", or null if it can't be told. */
+	static String name(Client client)
+	{
+		int index = index(client);
+		String name = styleName(client, client.getVarbitValue(VarbitID.COMBAT_WEAPON_CATEGORY), index);
+		if (name == null || name.isEmpty())
+		{
+			return null;
+		}
+		if (index == CASTING_STYLE + 1 && !name.toLowerCase(Locale.ROOT).contains("casting"))
+		{
+			name = "Defensive casting";
+		}
+		return Character.toUpperCase(name.charAt(0)) + name.substring(1).toLowerCase(Locale.ROOT);
+	}
+
+	/** The selected slot: 0 to 3 for the style buttons, 4 for autocast and 5 for defensive autocast. */
+	static int index(Client client)
+	{
 		int index = client.getVarpValue(VarPlayerID.COM_MODE);
 		if (index == CASTING_STYLE)
 		{
 			// staves keep defensive casting in a separate setting
 			index += client.getVarbitValue(VarbitID.AUTOCAST_DEFMODE);
 		}
-		String name = styleName(client, weaponType, index);
-		return name == null ? null : forStyle(name, index);
+		return index;
 	}
 
 	private static String styleName(Client client, int weaponType, int index)

@@ -6,6 +6,7 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,11 +19,13 @@ import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.NPC;
 import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
 import net.runelite.api.Skill;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.InteractingChanged;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.InterfaceID;
@@ -37,6 +40,7 @@ import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
@@ -57,6 +61,22 @@ public class BuildGuardPlugin extends Plugin
 	private static final int QUEST_CHECK_TICKS = 10;
 	private static final int PASSIVE_WARNING_XP = 1000;
 	private static final int PANEL_REFRESH_TICKS = 100;
+	/** Being attacked raises a standing auto-retaliate alarm again, but not more often than this. */
+	private static final long REPEAT_ALARM_MS = 5000;
+	private static final int AUTO_RETALIATE_ON = 0;
+	private static final Color FIX_THIS = Color.RED;
+	private static final Color SAFE = new Color(0, 220, 0);
+	private static final Color OPEN_TAB = Color.YELLOW;
+	/** The combat tab's button in each window layout: fixed, resizable classic, resizable modern, mobile. */
+	private static final int[] COMBAT_TAB_BUTTONS = {
+		InterfaceID.Toplevel.STONE0, InterfaceID.ToplevelOsrsStretch.STONE0,
+		InterfaceID.ToplevelPreEoc.STONE0, InterfaceID.ToplevelOsm.STONE0
+	};
+	/** The four style buttons in the combat tab. */
+	private static final int[] STYLE_BUTTONS = {
+		InterfaceID.CombatInterface._0, InterfaceID.CombatInterface._1,
+		InterfaceID.CombatInterface._2, InterfaceID.CombatInterface._3
+	};
 
 	@Inject
 	Client client;
@@ -70,10 +90,15 @@ public class BuildGuardPlugin extends Plugin
 	OverlayManager overlayManager;
 	@Inject
 	BuildGuardOverlay overlay;
+	@Inject
+	AlarmOverlay alarmOverlay;
+	@Inject
+	ConfigManager configManager;
 
 	List<QuestXp> quests;
 	BuildGuardPanel panel;
 	private NavigationButton button;
+	AccountLimits accountLimits;
 
 	private final Set<Quest> warnedStarted = EnumSet.noneOf(Quest.class);
 	private final Set<Skill> warnedNear = EnumSet.noneOf(Skill.class);
@@ -85,6 +110,9 @@ public class BuildGuardPlugin extends Plugin
 	private boolean greet = true;
 	private boolean panelStale = true;
 	private boolean warnedPassive;
+	private String alarmText;
+	private boolean alarmRetaliate;
+	private long alarmRaisedAt;
 
 	@Provides
 	BuildGuardConfig provideConfig(ConfigManager configManager)
@@ -106,6 +134,12 @@ public class BuildGuardPlugin extends Plugin
 			.build();
 		clientToolbar.addNavigation(button);
 		overlayManager.add(overlay);
+		overlayManager.add(alarmOverlay);
+		accountLimits = new AccountLimits(configManager);
+		if (config.perAccount())
+		{
+			accountLimits.load();
+		}
 	}
 
 	@Override
@@ -114,6 +148,8 @@ public class BuildGuardPlugin extends Plugin
 		clientToolbar.removeNavigation(button);
 		overlay.clear();
 		overlayManager.remove(overlay);
+		alarmOverlay.clear();
+		overlayManager.remove(alarmOverlay);
 	}
 
 	private void resetSession()
@@ -128,6 +164,7 @@ public class BuildGuardPlugin extends Plugin
 		greet = true;
 		panelStale = true;
 		warnedPassive = false;
+		clearAlarm();
 	}
 
 	Limits limits()
@@ -406,12 +443,47 @@ public class BuildGuardPlugin extends Plugin
 	{
 		if (BuildGuardConfig.GROUP.equals(event.getGroup()))
 		{
+			if (accountLimits != null && config.perAccount())
+			{
+				if ("perAccount".equals(event.getKey()) && event.getProfile() == null)
+				{
+					// switched on: start from what the settings show now
+					accountLimits.adopt();
+				}
+				accountLimits.changed(event);
+			}
+			if (event.getProfile() != null)
+			{
+				return;
+			}
+			alarmText = null;
 			warnedStarted.clear();
 			warnedNear.clear();
 			warnedOver.clear();
 			openJournal = "";
 			warnedPassive = false;
 			panelStale = true;
+		}
+	}
+
+	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
+	{
+		if (event.getNewProfile() == null || accountLimits == null || !config.perAccount())
+		{
+			return;
+		}
+		switch (accountLimits.load())
+		{
+			case ADOPTED:
+				chat("Build Guard: this account had no limits of its own yet, so it keeps the ones in your settings."
+					+ " Changes you make while logged in are saved for this account only.");
+				break;
+			case SWITCHED:
+				chat("Build Guard: loaded this account's own limits. Reopen the plugin settings to see them.");
+				break;
+			default:
+				break;
 		}
 	}
 
@@ -487,10 +559,108 @@ public class BuildGuardPlugin extends Plugin
 		{
 			checkPassivePrayer(limits);
 		}
+		checkAlarm(limits);
 		if (panelStale && (ticks == SETTLE_TICKS || ticks % QUEST_CHECK_TICKS == 0))
 		{
 			panelStale = false;
 			panel.show(panelText(limits));
+		}
+	}
+
+	/** Raises the alarm when the combat situation changes into one that could train a full skill. */
+	void checkAlarm(Limits limits)
+	{
+		Alarm.State state = new Alarm.State();
+		state.styleSkills = CombatStyle.skills(client);
+		state.styleName = CombatStyle.name(client);
+		state.autoRetaliate = client.getVarpValue(VarPlayerID.OPTION_NODEF) == AUTO_RETALIATE_ON;
+		Alarm.Settings settings = new Alarm.Settings();
+		settings.retaliate = config.retaliateAlarm();
+		settings.style = config.styleAlarm();
+		settings.marginXp = config.alarmMarginXp();
+
+		Alarm.Result result = Alarm.check(state, limits, client::getSkillExperience, settings);
+		if (result == null)
+		{
+			clearAlarm();
+			return;
+		}
+		alarmRetaliate = result.retaliate;
+		if (!result.text.equals(alarmText))
+		{
+			alarmText = result.text;
+			raiseAlarm();
+		}
+		alarmOverlay.highlight(highlights(result, limits, settings));
+	}
+
+	/** The buttons to outline: the combat tab if it is closed, otherwise what to change inside it. */
+	Map<Integer, Color> highlights(Alarm.Result result, Limits limits, Alarm.Settings settings)
+	{
+		Map<Integer, Color> found = new LinkedHashMap<>();
+		Widget tab = client.getWidget(InterfaceID.CombatInterface.UNIVERSE);
+		if (tab == null || tab.isHidden())
+		{
+			for (int button : COMBAT_TAB_BUTTONS)
+			{
+				found.put(button, OPEN_TAB);
+			}
+			return found;
+		}
+		if (result.retaliate)
+		{
+			found.put(InterfaceID.CombatInterface.RETALIATE, FIX_THIS);
+		}
+		if (result.style)
+		{
+			int selected = CombatStyle.index(client);
+			if (selected < STYLE_BUTTONS.length)
+			{
+				found.put(STYLE_BUTTONS[selected], FIX_THIS);
+			}
+			else
+			{
+				found.put(selected == STYLE_BUTTONS.length ? InterfaceID.CombatInterface.AUTOCAST_NORMAL
+					: InterfaceID.CombatInterface.AUTOCAST_DEFENSIVE, FIX_THIS);
+			}
+			for (int i = 0; i < STYLE_BUTTONS.length; i++)
+			{
+				if (i != selected && Alarm.safe(CombatStyle.skillsAt(client, i), limits, client::getSkillExperience,
+					settings))
+				{
+					found.put(STYLE_BUTTONS[i], SAFE);
+				}
+			}
+		}
+		return found;
+	}
+
+	private void clearAlarm()
+	{
+		if (alarmText != null && alarmOverlay != null)
+		{
+			alarmOverlay.clear();
+		}
+		alarmText = null;
+		alarmRetaliate = false;
+	}
+
+	private void raiseAlarm()
+	{
+		alarmRaisedAt = System.currentTimeMillis();
+		alarmOverlay.show(alarmText, config.alarmSeconds(), config.flashScreen());
+		chat(alarmText);
+	}
+
+	/** Something starting to attack you is when auto-retaliate would train the full skill, so say it again. */
+	@Subscribe
+	public void onInteractingChanged(InteractingChanged event)
+	{
+		if (alarmText != null && alarmRetaliate && event.getSource() instanceof NPC
+			&& event.getTarget() != null && event.getTarget() == client.getLocalPlayer()
+			&& !alarmOverlay.showing() && System.currentTimeMillis() - alarmRaisedAt > REPEAT_ALARM_MS)
+		{
+			raiseAlarm();
 		}
 	}
 

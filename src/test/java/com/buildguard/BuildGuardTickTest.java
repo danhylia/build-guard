@@ -33,6 +33,7 @@ public class BuildGuardTickTest
 		plugin.client = mock(Client.class);
 		plugin.chatMessageManager = mock(ChatMessageManager.class);
 		plugin.overlay = new BuildGuardOverlay();
+		plugin.alarmOverlay = new AlarmOverlay(plugin.client);
 		plugin.panel = new BuildGuardPanel();
 		plugin.quests = QuestXp.load();
 		plugin.config = new BuildGuardConfig()
@@ -126,5 +127,61 @@ public class BuildGuardTickTest
 		when(plugin.client.getItemDefinition(22986)).thenReturn(item);
 		ticks(10);
 		assertTrue(said(), said().contains("can't be blocked"));
+	}
+
+	@Test
+	public void flashesWhenAutoRetaliateWouldTrainABlockedSkill()
+	{
+		plugin.config = new BuildGuardConfig()
+		{
+			@Override
+			public boolean noXpHitpoints()
+			{
+				return true;
+			}
+		};
+		// auto-retaliate's setting is 0 when it is on, which is what the faked client returns
+		ticks(3);
+		assertTrue(said(), said().contains("Auto-retaliate is on, and fighting back on any style trains Hitpoints"));
+		assertTrue(plugin.alarmOverlay.showing());
+		// the combat tab is closed, so its button is outlined
+		assertTrue(plugin.alarmOverlay.highlighted().containsKey(InterfaceID.Toplevel.STONE0));
+	}
+
+	@Test
+	public void outlinesTheAutoRetaliateButtonWhenTheCombatTabIsOpen()
+	{
+		plugin.config = new BuildGuardConfig()
+		{
+			@Override
+			public boolean noXpHitpoints()
+			{
+				return true;
+			}
+		};
+		Widget combatTab = mock(Widget.class);
+		when(plugin.client.getWidget(InterfaceID.CombatInterface.UNIVERSE)).thenReturn(combatTab);
+		ticks(3);
+		assertTrue(plugin.alarmOverlay.highlighted().toString(),
+			java.awt.Color.RED.equals(plugin.alarmOverlay.highlighted().get(InterfaceID.CombatInterface.RETALIATE)));
+		assertTrue(!plugin.alarmOverlay.highlighted().containsKey(InterfaceID.Toplevel.STONE0));
+	}
+
+	@Test
+	public void alarmClearsOnceAutoRetaliateIsOff()
+	{
+		plugin.config = new BuildGuardConfig()
+		{
+			@Override
+			public boolean noXpHitpoints()
+			{
+				return true;
+			}
+		};
+		ticks(3);
+		when(plugin.client.getVarpValue(net.runelite.api.gameval.VarPlayerID.OPTION_NODEF)).thenReturn(1);
+		ticks(1);
+		assertTrue(!plugin.alarmOverlay.showing());
+		assertTrue(plugin.alarmOverlay.highlighted().isEmpty());
 	}
 }

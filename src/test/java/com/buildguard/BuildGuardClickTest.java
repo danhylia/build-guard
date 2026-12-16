@@ -28,6 +28,7 @@ public class BuildGuardClickTest
 		plugin.client = mock(Client.class);
 		plugin.chatMessageManager = mock(ChatMessageManager.class);
 		plugin.overlay = new BuildGuardOverlay();
+		plugin.alarmOverlay = new AlarmOverlay(plugin.client);
 		plugin.config = new BuildGuardConfig()
 		{
 			@Override
