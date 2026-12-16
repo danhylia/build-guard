@@ -18,11 +18,13 @@ import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.NPC;
 import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
 import net.runelite.api.Skill;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.InteractingChanged;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.InterfaceID;
@@ -37,6 +39,7 @@ import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
@@ -57,6 +60,9 @@ public class BuildGuardPlugin extends Plugin
 	private static final int QUEST_CHECK_TICKS = 10;
 	private static final int PASSIVE_WARNING_XP = 1000;
 	private static final int PANEL_REFRESH_TICKS = 100;
+	/** Being attacked raises a standing auto-retaliate alarm again, but not more often than this. */
+	private static final long REPEAT_ALARM_MS = 5000;
+	private static final int AUTO_RETALIATE_ON = 0;
 
 	@Inject
 	Client client;
@@ -70,10 +76,15 @@ public class BuildGuardPlugin extends Plugin
 	OverlayManager overlayManager;
 	@Inject
 	BuildGuardOverlay overlay;
+	@Inject
+	AlarmOverlay alarmOverlay;
+	@Inject
+	ConfigManager configManager;
 
 	List<QuestXp> quests;
 	BuildGuardPanel panel;
 	private NavigationButton button;
+	AccountLimits accountLimits;
 
 	private final Set<Quest> warnedStarted = EnumSet.noneOf(Quest.class);
 	private final Set<Skill> warnedNear = EnumSet.noneOf(Skill.class);
@@ -85,6 +96,9 @@ public class BuildGuardPlugin extends Plugin
 	private boolean greet = true;
 	private boolean panelStale = true;
 	private boolean warnedPassive;
+	private String alarmText;
+	private boolean alarmRetaliate;
+	private long alarmRaisedAt;
 
 	@Provides
 	BuildGuardConfig provideConfig(ConfigManager configManager)
@@ -106,6 +120,12 @@ public class BuildGuardPlugin extends Plugin
 			.build();
 		clientToolbar.addNavigation(button);
 		overlayManager.add(overlay);
+		overlayManager.add(alarmOverlay);
+		accountLimits = new AccountLimits(configManager);
+		if (config.perAccount())
+		{
+			accountLimits.load();
+		}
 	}
 
 	@Override
@@ -114,6 +134,8 @@ public class BuildGuardPlugin extends Plugin
 		clientToolbar.removeNavigation(button);
 		overlay.clear();
 		overlayManager.remove(overlay);
+		alarmOverlay.clear();
+		overlayManager.remove(alarmOverlay);
 	}
 
 	private void resetSession()
@@ -128,6 +150,7 @@ public class BuildGuardPlugin extends Plugin
 		greet = true;
 		panelStale = true;
 		warnedPassive = false;
+		clearAlarm();
 	}
 
 	Limits limits()
@@ -406,12 +429,47 @@ public class BuildGuardPlugin extends Plugin
 	{
 		if (BuildGuardConfig.GROUP.equals(event.getGroup()))
 		{
+			if (accountLimits != null && config.perAccount())
+			{
+				if ("perAccount".equals(event.getKey()) && event.getProfile() == null)
+				{
+					// switched on: start from what the settings show now
+					accountLimits.adopt();
+				}
+				accountLimits.changed(event);
+			}
+			if (event.getProfile() != null)
+			{
+				return;
+			}
+			alarmText = null;
 			warnedStarted.clear();
 			warnedNear.clear();
 			warnedOver.clear();
 			openJournal = "";
 			warnedPassive = false;
 			panelStale = true;
+		}
+	}
+
+	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
+	{
+		if (event.getNewProfile() == null || accountLimits == null || !config.perAccount())
+		{
+			return;
+		}
+		switch (accountLimits.load())
+		{
+			case ADOPTED:
+				chat("Build Guard: this account had no limits of its own yet, so it keeps the ones in your settings."
+					+ " Changes you make while logged in are saved for this account only.");
+				break;
+			case SWITCHED:
+				chat("Build Guard: loaded this account's own limits. Reopen the plugin settings to see them.");
+				break;
+			default:
+				break;
 		}
 	}
 
@@ -487,10 +545,66 @@ public class BuildGuardPlugin extends Plugin
 		{
 			checkPassivePrayer(limits);
 		}
+		checkAlarm(limits);
 		if (panelStale && (ticks == SETTLE_TICKS || ticks % QUEST_CHECK_TICKS == 0))
 		{
 			panelStale = false;
 			panel.show(panelText(limits));
+		}
+	}
+
+	/** Raises the alarm when the combat situation changes into one that could train a full skill. */
+	void checkAlarm(Limits limits)
+	{
+		Alarm.State state = new Alarm.State();
+		state.styleSkills = CombatStyle.skills(client);
+		state.styleName = CombatStyle.name(client);
+		state.autoRetaliate = client.getVarpValue(VarPlayerID.OPTION_NODEF) == AUTO_RETALIATE_ON;
+		Alarm.Settings settings = new Alarm.Settings();
+		settings.retaliate = config.retaliateAlarm();
+		settings.style = config.styleAlarm();
+		settings.marginXp = config.alarmMarginXp();
+
+		String problem = Alarm.problem(state, limits, client::getSkillExperience, settings);
+		if (problem == null)
+		{
+			clearAlarm();
+			return;
+		}
+		alarmRetaliate = settings.retaliate && state.autoRetaliate;
+		if (!problem.equals(alarmText))
+		{
+			alarmText = problem;
+			raiseAlarm();
+		}
+	}
+
+	private void clearAlarm()
+	{
+		if (alarmText != null && alarmOverlay != null)
+		{
+			alarmOverlay.clear();
+		}
+		alarmText = null;
+		alarmRetaliate = false;
+	}
+
+	private void raiseAlarm()
+	{
+		alarmRaisedAt = System.currentTimeMillis();
+		alarmOverlay.show(alarmText, config.alarmSeconds(), config.flashScreen());
+		chat(alarmText);
+	}
+
+	/** Something starting to attack you is when auto-retaliate would train the full skill, so say it again. */
+	@Subscribe
+	public void onInteractingChanged(InteractingChanged event)
+	{
+		if (alarmText != null && alarmRetaliate && event.getSource() instanceof NPC
+			&& event.getTarget() != null && event.getTarget() == client.getLocalPlayer()
+			&& !alarmOverlay.showing() && System.currentTimeMillis() - alarmRaisedAt > REPEAT_ALARM_MS)
+		{
+			raiseAlarm();
 		}
 	}
 

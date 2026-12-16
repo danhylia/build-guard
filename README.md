@@ -17,8 +17,32 @@ below current levels.
 **Block all XP** has a tick box for every skill. A ticked skill is treated as if it can gain no XP
 at all: the clicks below that would train it are cancelled, and so are lamps for it.
 
-Settings belong to
-your RuneLite profile, not to one account: use a separate profile for your main.
+**Separate limits per account** is on by default. Each game account keeps its own limits and
+blocked skills, so a pure and a main can share one RuneLite profile. The first time you log in to an
+account it keeps whatever the settings show, and from then on any change you make while logged in is
+saved for that account only. Logging in to another account loads its limits (reopen the settings to
+see them). Change limits while logged in: changes made at the login screen are replaced by the
+account's own at login. The blocking switches, warnings and alarm settings are shared by all
+accounts.
+
+## Alarm
+
+When the situation changes into one where fighting could train a skill that is **full** (set to
+block all XP, or within 2,000 XP of its limit), the whole screen flashes red for 8 seconds with
+the exact problem written in the middle, and the same text goes to chat. It goes away as soon as
+the problem is fixed.
+
+- **Auto-retaliate:** auto-retaliate is on and your style trains a full skill. Hitpoints counts
+  here, since every style trains it. The alarm goes off again (at most every 5 seconds) when a
+  monster starts attacking you while this is still true.
+- **Attack style:** a style, weapon or autocast change leaves you on a style that trains a full
+  skill (Hitpoints left out, since changing style can't help it).
+
+For example: "Auto-retaliate is on, and fighting back on Longrange trains Defence, with only 82 XP
+left before you pass 1. Turn auto-retaliate off or change style."
+
+The red pulses 1.5 times a second. Turn off **Flash the screen** to keep it steady. How close
+counts as full, and how long the alarm stays up, can be changed in the settings.
 
 ## Cancels the click
 
@@ -63,7 +87,8 @@ Estimates lean towards cancelling too much. Each group can be switched off.
 
 - Keyboard shortcuts (space bar or number keys) in a "how many?" window. The game sends these
   without a click, so they can't be cancelled. Click the product instead.
-- XP from damage you didn't start with a click: retaliation, thralls, recoil, and spells or
+- XP from damage you didn't start with a click: retaliation (the alarm warns about it but can't
+  stop it), thralls, recoil, and spells or
   weapons whose XP doesn't follow the selected style (some powered staves and special attacks).
 - Sailing XP once you are already on your boat, apart from trimming and deploying.
 - Agility shortcuts that do give a little XP.
@@ -106,4 +131,8 @@ You do not need a pure. Set a limit **below** your current level and that skill 
    aggressive: allowed.
 9. Tick Herblore and open a "how many?" window for unfinished potions. Clicking the product is
    cancelled.
-10. Set all limits to 99 and untick every skill. Nothing is cancelled and nothing warns.
+10. Defence limit 1, auto-retaliate on, longrange style. The screen flashes red and names Defence.
+    Turn auto-retaliate off: the flash stops. Switch from rapid to longrange: it flashes again.
+11. Log in to a second account, change a limit, then log back in to the first. The first account's
+    limits come back, and the second keeps its own.
+12. Set all limits to 99 and untick every skill. Nothing is cancelled and nothing warns.
