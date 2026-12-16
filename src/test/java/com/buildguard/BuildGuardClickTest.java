@@ -70,4 +70,25 @@ public class BuildGuardClickTest
 		assertFalse(event.isConsumed());
 		verify(plugin.chatMessageManager, never()).queue(any());
 	}
+
+	@Test
+	public void cancelsTrainingASkillSetToNoXp()
+	{
+		plugin.config = new BuildGuardConfig()
+		{
+			@Override
+			public boolean noXpWoodcutting()
+			{
+				return true;
+			}
+		};
+		MenuEntry entry = mock(MenuEntry.class);
+		when(entry.getType()).thenReturn(MenuAction.GAME_OBJECT_FIRST_OPTION);
+		when(entry.getOption()).thenReturn("Chop down");
+		when(entry.getTarget()).thenReturn("<col=ffff>Oak tree</col>");
+		MenuOptionClicked event = new MenuOptionClicked(entry);
+		plugin.onMenuOptionClicked(event);
+		assertTrue(event.isConsumed());
+		verify(plugin.chatMessageManager).queue(any());
+	}
 }
