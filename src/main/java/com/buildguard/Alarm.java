@@ -29,6 +29,23 @@ final class Alarm
 		double marginXp = ActionGuard.COMBAT_XP;
 	}
 
+	/** What is wrong, in words, and which settings in the combat tab need changing. */
+	static final class Result
+	{
+		final String text;
+		/** Auto-retaliate needs turning off. */
+		final boolean retaliate;
+		/** The selected style trains a full skill other than Hitpoints. */
+		final boolean style;
+
+		Result(String text, boolean retaliate, boolean style)
+		{
+			this.text = text;
+			this.retaliate = retaliate;
+			this.style = style;
+		}
+	}
+
 	private Alarm()
 	{
 	}
@@ -36,6 +53,20 @@ final class Alarm
 	/** The problem in words, or null if there is none. */
 	static String problem(State state, Limits limits, ToIntFunction<Skill> xp, Settings settings)
 	{
+		Result result = check(state, limits, xp, settings);
+		return result == null ? null : result.text;
+	}
+
+	/** True when a style that trains these skills trains nothing full, Hitpoints aside. */
+	static boolean safe(Skill[] skills, Limits limits, ToIntFunction<Skill> xp, Settings settings)
+	{
+		return skills != null && full(skills, false, limits, xp, settings.marginXp).isEmpty();
+	}
+
+	/** What is wrong, or null if nothing is. */
+	static Result check(State state, Limits limits, ToIntFunction<Skill> xp, Settings settings)
+	{
+		boolean badStyle = state.styleSkills != null && !safe(state.styleSkills, limits, xp, settings);
 		if (settings.retaliate && state.autoRetaliate)
 		{
 			// every style trains Hitpoints, so fighting back is a risk even if the style can't be told
@@ -43,9 +74,8 @@ final class Alarm
 			List<String> full = full(skills, true, limits, xp, settings.marginXp);
 			if (!full.isEmpty())
 			{
-				return "Auto-retaliate is on, and fighting back " + style(state) + " trains " + join(full)
-					+ ". Turn auto-retaliate off" + (state.styleSkills == null || onlyHitpoints(skills, limits, xp, settings)
-						? "." : " or change style.");
+				return new Result("Auto-retaliate is on, and fighting back " + style(state) + " trains " + join(full)
+					+ ". Turn auto-retaliate off" + (badStyle ? " or change style." : "."), true, badStyle);
 			}
 		}
 		if (settings.style && state.styleSkills != null)
@@ -54,8 +84,8 @@ final class Alarm
 			List<String> full = full(state.styleSkills, false, limits, xp, settings.marginXp);
 			if (!full.isEmpty())
 			{
-				return "Your " + (state.styleName == null ? "attack style" : state.styleName + " style")
-					+ " trains " + join(full) + ". Change style before you attack.";
+				return new Result("Your " + (state.styleName == null ? "attack style" : state.styleName + " style")
+					+ " trains " + join(full) + ". Change style before you attack.", false, true);
 			}
 		}
 		return null;
@@ -68,11 +98,6 @@ final class Alarm
 			return "on any style";
 		}
 		return state.styleName == null ? "on your style" : "on " + state.styleName;
-	}
-
-	private static boolean onlyHitpoints(Skill[] skills, Limits limits, ToIntFunction<Skill> xp, Settings settings)
-	{
-		return full(skills, false, limits, xp, settings.marginXp).isEmpty();
 	}
 
 	private static List<String> full(Skill[] skills, boolean hitpoints, Limits limits, ToIntFunction<Skill> xp,

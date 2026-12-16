@@ -41,6 +41,10 @@ the problem is fixed.
 For example: "Auto-retaliate is on, and fighting back on Longrange trains Defence, with only 82 XP
 left before you pass 1. Turn auto-retaliate off or change style."
 
+While the problem lasts, the buttons that fix it are outlined. If the combat tab is closed, its tab
+button is outlined in yellow. Once it is open, auto-retaliate and the style you are on are outlined
+in red, and styles that would be safe are outlined in green.
+
 The red pulses 1.5 times a second. Turn off **Flash the screen** to keep it steady. How close
 counts as full, and how long the alarm stays up, can be changed in the settings.
 
@@ -131,7 +135,8 @@ You do not need a pure. Set a limit **below** your current level and that skill 
    aggressive: allowed.
 9. Tick Herblore and open a "how many?" window for unfinished potions. Clicking the product is
    cancelled.
-10. Defence limit 1, auto-retaliate on, longrange style. The screen flashes red and names Defence.
+10. Defence limit 1, auto-retaliate on, longrange style. The screen flashes red and names Defence,
+    and auto-retaliate and longrange are outlined in red, rapid in green.
     Turn auto-retaliate off: the flash stops. Switch from rapid to longrange: it flashes again.
 11. Log in to a second account, change a limit, then log back in to the first. The first account's
     limits come back, and the second keeps its own.

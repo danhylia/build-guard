@@ -6,6 +6,7 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +64,19 @@ public class BuildGuardPlugin extends Plugin
 	/** Being attacked raises a standing auto-retaliate alarm again, but not more often than this. */
 	private static final long REPEAT_ALARM_MS = 5000;
 	private static final int AUTO_RETALIATE_ON = 0;
+	private static final Color FIX_THIS = Color.RED;
+	private static final Color SAFE = new Color(0, 220, 0);
+	private static final Color OPEN_TAB = Color.YELLOW;
+	/** The combat tab's button in each window layout: fixed, resizable classic, resizable modern, mobile. */
+	private static final int[] COMBAT_TAB_BUTTONS = {
+		InterfaceID.Toplevel.STONE0, InterfaceID.ToplevelOsrsStretch.STONE0,
+		InterfaceID.ToplevelPreEoc.STONE0, InterfaceID.ToplevelOsm.STONE0
+	};
+	/** The four style buttons in the combat tab. */
+	private static final int[] STYLE_BUTTONS = {
+		InterfaceID.CombatInterface._0, InterfaceID.CombatInterface._1,
+		InterfaceID.CombatInterface._2, InterfaceID.CombatInterface._3
+	};
 
 	@Inject
 	Client client;
@@ -565,18 +579,60 @@ public class BuildGuardPlugin extends Plugin
 		settings.style = config.styleAlarm();
 		settings.marginXp = config.alarmMarginXp();
 
-		String problem = Alarm.problem(state, limits, client::getSkillExperience, settings);
-		if (problem == null)
+		Alarm.Result result = Alarm.check(state, limits, client::getSkillExperience, settings);
+		if (result == null)
 		{
 			clearAlarm();
 			return;
 		}
-		alarmRetaliate = settings.retaliate && state.autoRetaliate;
-		if (!problem.equals(alarmText))
+		alarmRetaliate = result.retaliate;
+		if (!result.text.equals(alarmText))
 		{
-			alarmText = problem;
+			alarmText = result.text;
 			raiseAlarm();
 		}
+		alarmOverlay.highlight(highlights(result, limits, settings));
+	}
+
+	/** The buttons to outline: the combat tab if it is closed, otherwise what to change inside it. */
+	Map<Integer, Color> highlights(Alarm.Result result, Limits limits, Alarm.Settings settings)
+	{
+		Map<Integer, Color> found = new LinkedHashMap<>();
+		Widget tab = client.getWidget(InterfaceID.CombatInterface.UNIVERSE);
+		if (tab == null || tab.isHidden())
+		{
+			for (int button : COMBAT_TAB_BUTTONS)
+			{
+				found.put(button, OPEN_TAB);
+			}
+			return found;
+		}
+		if (result.retaliate)
+		{
+			found.put(InterfaceID.CombatInterface.RETALIATE, FIX_THIS);
+		}
+		if (result.style)
+		{
+			int selected = CombatStyle.index(client);
+			if (selected < STYLE_BUTTONS.length)
+			{
+				found.put(STYLE_BUTTONS[selected], FIX_THIS);
+			}
+			else
+			{
+				found.put(selected == STYLE_BUTTONS.length ? InterfaceID.CombatInterface.AUTOCAST_NORMAL
+					: InterfaceID.CombatInterface.AUTOCAST_DEFENSIVE, FIX_THIS);
+			}
+			for (int i = 0; i < STYLE_BUTTONS.length; i++)
+			{
+				if (i != selected && Alarm.safe(CombatStyle.skillsAt(client, i), limits, client::getSkillExperience,
+					settings))
+				{
+					found.put(STYLE_BUTTONS[i], SAFE);
+				}
+			}
+		}
+		return found;
 	}
 
 	private void clearAlarm()

@@ -144,6 +144,27 @@ public class BuildGuardTickTest
 		ticks(3);
 		assertTrue(said(), said().contains("Auto-retaliate is on, and fighting back on any style trains Hitpoints"));
 		assertTrue(plugin.alarmOverlay.showing());
+		// the combat tab is closed, so its button is outlined
+		assertTrue(plugin.alarmOverlay.highlighted().containsKey(InterfaceID.Toplevel.STONE0));
+	}
+
+	@Test
+	public void outlinesTheAutoRetaliateButtonWhenTheCombatTabIsOpen()
+	{
+		plugin.config = new BuildGuardConfig()
+		{
+			@Override
+			public boolean noXpHitpoints()
+			{
+				return true;
+			}
+		};
+		Widget combatTab = mock(Widget.class);
+		when(plugin.client.getWidget(InterfaceID.CombatInterface.UNIVERSE)).thenReturn(combatTab);
+		ticks(3);
+		assertTrue(plugin.alarmOverlay.highlighted().toString(),
+			java.awt.Color.RED.equals(plugin.alarmOverlay.highlighted().get(InterfaceID.CombatInterface.RETALIATE)));
+		assertTrue(!plugin.alarmOverlay.highlighted().containsKey(InterfaceID.Toplevel.STONE0));
 	}
 
 	@Test
@@ -161,5 +182,6 @@ public class BuildGuardTickTest
 		when(plugin.client.getVarpValue(net.runelite.api.gameval.VarPlayerID.OPTION_NODEF)).thenReturn(1);
 		ticks(1);
 		assertTrue(!plugin.alarmOverlay.showing());
+		assertTrue(plugin.alarmOverlay.highlighted().isEmpty());
 	}
 }

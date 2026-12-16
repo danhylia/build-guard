@@ -31,6 +31,13 @@ final class CombatStyle
 		return name == null ? null : forStyle(name, index);
 	}
 
+	/** Skills the style in this slot of the combat tab (0 to 3) would train with the current weapon. */
+	static Skill[] skillsAt(Client client, int index)
+	{
+		String name = styleName(client, client.getVarbitValue(VarbitID.COMBAT_WEAPON_CATEGORY), index);
+		return name == null ? null : forStyle(name, index);
+	}
+
 	/** The selected style's name as the combat tab shows it, such as "Longrange", or null if it can't be told. */
 	static String name(Client client)
 	{
@@ -47,7 +54,8 @@ final class CombatStyle
 		return Character.toUpperCase(name.charAt(0)) + name.substring(1).toLowerCase(Locale.ROOT);
 	}
 
-	private static int index(Client client)
+	/** The selected slot: 0 to 3 for the style buttons, 4 for autocast and 5 for defensive autocast. */
+	static int index(Client client)
 	{
 		int index = client.getVarpValue(VarPlayerID.COM_MODE);
 		if (index == CASTING_STYLE)
